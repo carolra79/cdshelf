@@ -1,0 +1,28 @@
+{
+  "ha_speaker": "media_player.<speaker_entity>",
+  "playback_engine": "media_player",
+  "spotcast_device_id": "",
+  "spotcast_account": "",
+  "karaoke_hide_explicit": true,
+  "users": [
+    {
+      "id": "name1",
+      "name": "Name1",
+      "spotify_client_id": "name1_clientid",
+      "karaoke_hide_explicit": false
+    },
+    {
+      "id": "name2",
+      "name": "Name2",
+      "spotify_client_id": "name2_clientid",
+      "karaoke_hide_explicit": false,
+       "ha_speaker": "media_player.<alternate_speaker_entity>"
+    },
+    {
+      "id": "name3",
+      "name": "Name3",
+      "spotify_client_id": "name3_clientid",
+      "karaoke_hide_explicit": true
+    }
+  ]
+}
