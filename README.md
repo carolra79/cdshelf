@@ -56,11 +56,7 @@ For standard monitor/dashboard:
 ├── karaoke.html        # Optional lyrics/karaoke view
 └── users.json          # Created from users.example.json
 ```
-### 2. Create the Spotify Token Helper
-
-In Home Assistant, go to **Settings → Devices & Services → Helpers → Create Helper → Text** and create an `input_text` entity (e.g., `input_text.cdshelf_spotify_token`) with a maximum length of `255` characters to persist your Spotify refresh token across kiosk reboots.
-
-### 3. Configure Spotify Developer
+### 2. Configure Spotify Developer
 
 1. Install [Spotify integration](https://www.home-assistant.io/integrations/spotify). These instructions step through the initial config, my understanding is that you need Spotify Premium to do this now.  You can use the same app you create here for CDShelf, just include the CDShelf redirect URIs alongside https://my.home-assistant.io/redirect/oauth. 
 2. Under **Redirect URIs**, add the exact URL where you will open CDShelf (click **Add** after each):
@@ -70,6 +66,11 @@ In Home Assistant, go to **Settings → Devices & Services → Helpers → Creat
    - You can configure additional users in the User Management section - they will need to have Spotify accounts set up.
 1. Open your new app's **Settings** (`Basic Information`) and copy the **Client ID** (and **Client Secret** if configuring the Home Assistant Spotify integration).
 2. *(Multi-user / family setups)* Open **User Management** in the app dashboard and add the Spotify email addresses of any household members (up to 5 users in Development Mode) who will log in on CDShelf.
+
+### 3. Create the Spotify Token Helper(s)
+
+In Home Assistant, go to **Settings → Devices & Services → Helpers → Create Helper → Text** and create an `input_text` entity (e.g., `input_text.cdshelf_<id>`) with a maximum length of `255` characters to persist your Spotify refresh token across kiosk reboots. Create one per Spotify user. 
+
 ### 4. Configure `users.json`
 
 Copy `users.example.json` to `users.json` and fill in your speaker entity IDs and Spotify Client ID.
