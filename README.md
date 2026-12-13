@@ -118,6 +118,7 @@ Copy `users.example.json` to `users.json` and fill in your speaker entity IDs an
 | **`id`**                    | User only        | Unique lowercase identifier used for local storage keys and the profile dropdown.                                                                                                                                                                                             |
 | **`name`**                  | User only        | Display name shown in the profile switcher.                                                                                                                                                                                                                                   |
 | **`spotify_client_id`**     | User only        | Each person's Spotify Developer App Client ID for OAuth login.                                                                                                                                                                                                                |
+| **`ha_refresh_helper`**     | Top-level & User | Specify here if their Spotify Token Helper does not follow standard format `input_text.cdshelf_name`                                                                                                                                                                          |
 
 ### 5. Open in Browser or Kiosk Mode
 
