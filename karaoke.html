@@ -1,0 +1,1352 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Karaoke</title>
+  <!--
+    CDShelf Karaoke (Standard Companion for index.html)
+    ===========================================================================
+    - Fetches synced (.lrc) and plain lyrics from LRCLIB (https://lrclib.net)
+      based on the currently playing track on `ha_speaker` in `users.json`.
+    - Supports per-user explicit-lyric filtering (`karaoke_hide_explicit`) via
+      the Spotify Web API using the active user's refresh token stored in Home
+      Assistant (`ha_refresh_helper` or default `input_text.cdshelf_<id>`).
+    - Returns to `index.html` (or a safe same-origin `?return=` URL) via the
+      top-left dock back button.
+  -->
+  <!-- Inline SVG favicon: green CD disc icon so no extra asset file is required -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3CradialGradient id='g' cx='35%25' cy='30%25' r='75%25'%3E%3Cstop offset='0' stop-color='%231ed760'/%3E%3Cstop offset='1' stop-color='%23128a3e'/%3E%3C/radialGradient%3E%3C/defs%3E%3Ccircle cx='32' cy='32' r='30' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23000' stroke-opacity='0.18' stroke-width='1.5'/%3E%3Ccircle cx='32' cy='32' r='15' fill='none' stroke='%23000' stroke-opacity='0.18' stroke-width='1.5'/%3E%3Cpath d='M18 14 A22 22 0 0 1 40 11' fill='none' stroke='%23fff' stroke-opacity='0.55' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23121212'/%3E%3Ccircle cx='32' cy='32' r='3.5' fill='%2308080a'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#08080a">
+  <!-- Non-blocking Pacifico neon script font (loaded with media="print" and swapped on load) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Pacifico&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Pacifico&display=swap" rel="stylesheet"></noscript>
+  <style>
+    /* Theme tokens and layout sizing */
+    :root {
+      --bg-dark: #08080a;
+      --neon: #ff4fa0;
+      --green: #1ed760;
+      --dock-w: 74px;
+      --left-w: 340px;
+      --lyric-size: clamp(44px, 3.6vw, 68px);
+      --line-move: 0.4s;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      background-image: radial-gradient(ellipse at 52% 50%, rgba(255,79,160,0.12), rgba(8,8,10,0) 65%);
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: row;
+      align-items: stretch;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* ---- RIGHT-HAND INFO PANEL (visually ordered second): Neon Sign + Artwork + Metadata ---- */
+    .left-panel {
+      order: 2;
+      flex: 0 0 var(--left-w);
+      width: var(--left-w);
+      height: 100%;
+      padding: 24px 24px 18px;
+      border-right: none;
+      border-left: 1px solid rgba(255,255,255,0.08);
+      background: linear-gradient(270deg, rgba(16,14,20,0.9), rgba(8,8,10,0.4));
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      text-align: center;
+      z-index: 4;
+    }
+
+    .sign-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+
+    .sign-title {
+      font-family: 'Pacifico', 'Dancing Script', 'Brush Script MT', cursive;
+      font-size: 44px;
+      font-weight: 400;
+      line-height: 1.25;
+      white-space: nowrap;
+      color: #fff6fa;
+      text-shadow:
+        0 0 3px #fff,
+        0 0 8px var(--neon),
+        0 0 18px var(--neon),
+        0 0 36px var(--neon);
+    }
+    .sign-title.flicker { animation: neon-on 1.3s ease-out; }
+    .sign-title.temper { animation: neon-temper 1s ease-out; }
+
+    /* Initial power-on flicker */
+    @keyframes neon-on {
+      0%   { opacity: 0.1; }
+      8%   { opacity: 1; }
+      12%  { opacity: 0.25; }
+      20%  { opacity: 1; }
+      26%  { opacity: 0.5; }
+      34%, 100% { opacity: 1; }
+    }
+
+    /* Subtle periodic neon tube fluctuation */
+    @keyframes neon-temper {
+      0%   { opacity: 1; }
+      10%  { opacity: 0.4; }
+      16%  { opacity: 1; }
+      30%  { opacity: 0.65; }
+      38%  { opacity: 1; }
+      52%  { opacity: 0.8; }
+      60%, 100% { opacity: 1; }
+    }
+
+    .now-playing {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+      width: 100%;
+    }
+    .now-playing.empty { visibility: hidden; }
+
+    .np-art {
+      width: 260px;
+      height: 260px;
+      flex: 0 0 auto;
+      border-radius: 12px;
+      background: #1a1a1d center / cover no-repeat;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.9), 0 0 0 1px rgba(255,255,255,0.16);
+      object-fit: cover;
+    }
+    .np-art[hidden] { display: none; }
+
+    .np-text {
+      width: 100%;
+      text-align: center;
+    }
+
+    .np-title {
+      font-weight: 800;
+      font-size: 26px;
+      line-height: 1.25;
+      color: #f2fff6;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      text-shadow: 0 0 2px #fff, 0 0 8px var(--green), 0 0 16px var(--green);
+    }
+
+    .np-artist {
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 2.5px;
+      text-transform: uppercase;
+      color: rgba(255,255,255,0.88);
+      text-shadow: 0 0 6px var(--neon);
+      white-space: nowrap;
+      overflow: hidden;
+    }
+    .np-artist span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .left-footer {
+      font-size: 11px;
+      color: rgba(255,255,255,0.42);
+    }
+    .left-footer a { color: rgba(255,255,255,0.68); text-decoration: none; }
+
+    /* ---- CENTER: LYRICS STAGE (Synced & Plain Lyrics) ---- */
+    .stage {
+      position: relative;
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    .lyrics-list {
+      list-style: none;
+      position: absolute;
+      left: 0; right: 0; top: 0;
+      transform: translateY(0);
+      transition: transform var(--line-move) cubic-bezier(0.25, 0.8, 0.25, 1);
+      will-change: transform;
+    }
+
+    .lyric {
+      position: relative;
+      padding: 8px 48px;
+      font-size: var(--lyric-size);
+      font-weight: 800;
+      line-height: 1.24;
+      text-align: center;
+      color: rgba(255,255,255,0.28);
+      transform: scale(0.76);
+      transform-origin: 50% 50%;
+    }
+    .lyric.near { color: rgba(255,255,255,0.55); }
+    .lyric.current { color: #fff; transform: none; }
+    /* Pseudo-element renders the glowing active line without re-triggering layout */
+    .lyric.current::after {
+      content: attr(data-text);
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      padding: inherit;
+      color: #fff6fa;
+      text-shadow:
+        0 0 3px #fff,
+        0 0 10px var(--neon),
+        0 0 22px var(--neon),
+        0 0 42px var(--neon);
+      pointer-events: none;
+      animation: glow-in 0.35s ease-out;
+    }
+    @keyframes glow-in {
+      from { opacity: 0; }
+      to   { opacity: 1; }
+    }
+
+    .plain-wrap {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 16px 32px 48px;
+      text-align: center;
+    }
+    .plain-note {
+      display: inline-block;
+      margin: 0 auto 12px;
+      padding: 5px 14px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 700;
+      color: rgba(255,255,255,0.75);
+      border: 1px solid rgba(255,79,160,0.5);
+    }
+    .plain-list { list-style: none; }
+    .plain-list li {
+      font-size: 26px;
+      font-weight: 700;
+      line-height: 1.38;
+      padding: 2px 24px;
+      color: rgba(255,255,255,0.88);
+    }
+
+    /* Top/bottom edge fade gradients */
+    .stage::before, .stage::after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0;
+      height: 56px;
+      z-index: 2;
+      pointer-events: none;
+    }
+    .stage::before { top: 0; background: linear-gradient(to bottom, var(--bg-dark), rgba(8,8,10,0)); }
+    .stage::after { bottom: 0; background: linear-gradient(to top, var(--bg-dark), rgba(8,8,10,0)); }
+
+    .message {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 48px;
+      text-align: center;
+      font-size: clamp(24px, 2.4vw, 38px);
+      font-weight: 800;
+      line-height: 1.3;
+      color: rgba(255,255,255,0.9);
+      text-shadow: 0 0 10px rgba(255,79,160,0.55);
+      z-index: 3;
+    }
+    .message[hidden] { display: none; }
+
+    .paused-badge {
+      position: absolute;
+      top: 14px; left: 50%;
+      transform: translateX(-50%);
+      z-index: 4;
+      padding: 6px 20px;
+      border-radius: 24px;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      background: rgba(0,0,0,0.88);
+      border: 2px solid var(--neon);
+      box-shadow: 0 0 10px var(--neon);
+    }
+    .paused-badge[hidden] { display: none; }
+    body.is-paused .lyrics-list { opacity: 0.55; }
+
+    /* ---- LEFT CONTROL DOCK (visually ordered first via order: -1) ---- */
+    .side-dock {
+      order: -1;
+      flex: 0 0 var(--dock-w);
+      width: var(--dock-w);
+      height: 100%;
+      background: linear-gradient(180deg, #111115 0%, #0b0b0e 100%);
+      border-right: 1px solid rgba(255,255,255,0.1);
+      box-shadow: 8px 0 24px rgba(0,0,0,0.75);
+      padding: 18px 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      gap: 14px;
+      z-index: 10;
+    }
+
+    .dock-btn {
+      width: 100%;
+      aspect-ratio: 1 / 1;
+      flex: 0 0 auto;
+      background: rgba(255,255,255,0.10);
+      border: 1px solid rgba(255,255,255,0.18);
+      color: #fff;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 24px;
+      font-weight: 800;
+      line-height: 1;
+      text-decoration: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s, transform 0.1s, border-color 0.15s;
+    }
+    .dock-btn:hover, .dock-btn:focus-visible { background: rgba(255,255,255,0.20); }
+    .dock-btn:active { transform: scale(0.94); }
+
+    .back-btn {
+      background: rgba(255,255,255,0.09);
+      font-size: 24px;
+    }
+
+    .playpause-btn {
+      background: rgba(255,255,255,0.13);
+      font-size: 22px;
+    }
+    .playpause-btn.is-playing {
+      background: rgba(30, 215, 96, 0.18);
+      border-color: rgba(30, 215, 96, 0.55);
+      color: #eafff1;
+    }
+
+    .vol-btn {
+      font-size: 28px;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px; height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .sign-title, .sign-title.flicker, .sign-title.temper { animation: none; }
+      .lyrics-list { transition: none; }
+      .lyric.current::after { animation: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Right-Hand Info Panel: Neon Karaoke Sign + Album Art + Track Info -->
+  <section class="left-panel" aria-label="Now playing info">
+    <div class="sign-row">
+      <h1 id="sign-title" class="sign-title">Karaoke</h1>
+    </div>
+
+    <div class="now-playing empty" id="now-playing">
+      <img class="np-art" id="np-art" alt="" hidden>
+      <div class="np-text">
+        <div class="np-title" id="np-title"></div>
+        <div class="np-artist" id="np-artist"><span></span></div>
+      </div>
+    </div>
+
+    <div class="left-footer">
+      Lyrics from <a href="https://lrclib.net" target="_blank" rel="noopener noreferrer">LRCLIB</a> &middot; sing along at home
+    </div>
+  </section>
+
+  <!-- Center Stage: Synced & Plain Lyrics -->
+  <main class="stage" id="stage">
+    <ol class="lyrics-list" id="lyrics" aria-label="Lyrics"></ol>
+    <div class="plain-wrap" id="plain" hidden></div>
+    <div class="paused-badge" id="paused" hidden>Paused</div>
+    <div class="message" id="message">Getting ready...</div>
+    <div class="sr-only" id="sr-line" aria-live="polite"></div>
+  </main>
+
+  <!-- Slim Square-Stacked Control Dock -->
+  <aside class="side-dock" aria-label="Karaoke playback and navigation controls">
+    <a class="dock-btn back-btn" id="back-btn" href="index.html"
+       aria-label="Back to the CD shelf" title="Back to Shelf">&#8592;</a>
+
+    <button class="dock-btn playpause-btn" id="playpause-btn" type="button"
+            aria-label="Play or pause playback" title="Play / Pause"
+            onclick="speakerControl('media_play_pause', event)">▶</button>
+
+    <button class="dock-btn vol-btn" type="button" aria-label="Volume up" title="Volume up"
+            onclick="speakerControl('volume_up', event)">+</button>
+
+    <button class="dock-btn vol-btn" type="button" aria-label="Volume down" title="Volume down"
+            onclick="speakerControl('volume_down', event)">−</button>
+  </aside>
+
+  <script>
+    // Active configuration loaded from users.json and selected user ID
+    let appConfig = null;
+    let currentUser = localStorage.getItem('current_user_id') || '';
+
+    // Poll Home Assistant more frequently when embedded inside a HA dashboard
+    const POLL_EMBEDDED_MS = window.KARAOKE_TEST_POLL_MS || 2000;
+    const POLL_STANDALONE_MS = window.KARAOKE_TEST_POLL_MS || 4000;
+
+    function reducedMotion() {
+      return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    // Periodic subtle neon flicker scheduling
+    const TEMPER_MIN_MS = 2 * 60 * 1000;
+    const TEMPER_MAX_MS = 5 * 60 * 1000;
+    let temperTimer = null;
+    let tempering = false;
+
+    function scheduleNeonTemper() {
+      clearTimeout(temperTimer);
+      const range = Array.isArray(window.KARAOKE_TEMPER_TEST_MS) ? window.KARAOKE_TEMPER_TEST_MS : [TEMPER_MIN_MS, TEMPER_MAX_MS];
+      temperTimer = setTimeout(() => { flickerNeonNow(); scheduleNeonTemper(); },
+        range[0] + Math.random() * (range[1] - range[0]));
+    }
+
+    function flickerNeonNow() {
+      const titleEl = document.getElementById('sign-title');
+      if (tempering || reducedMotion() || document.hidden || !titleEl.textContent ||
+          titleEl.classList.contains('flicker')) return false;
+      tempering = true;
+      titleEl.classList.remove('temper', 'flicker');
+      void titleEl.offsetWidth; // Force reflow to restart CSS animation
+      titleEl.classList.add('temper');
+      setTimeout(() => {
+        titleEl.classList.remove('temper');
+        tempering = false;
+      }, 1100);
+      return true;
+    }
+
+    function switchOnSign() {
+      if (reducedMotion()) return;
+      const titleEl = document.getElementById('sign-title');
+      titleEl.classList.remove('flicker', 'temper');
+      void titleEl.offsetWidth;
+      titleEl.classList.add('flicker');
+    }
+
+    document.getElementById('sign-title').addEventListener('animationend', (e) => {
+      if (e.animationName === 'neon-on') e.target.classList.remove('flicker');
+      if (e.animationName === 'neon-temper') e.target.classList.remove('temper');
+    });
+
+    function updatePlayPauseButton(playing) {
+      const isPlaying = !!playing;
+      const btn = document.getElementById('playpause-btn');
+      if (!btn) return;
+      btn.classList.toggle('is-playing', isPlaying);
+      btn.textContent = isPlaying ? '⏸' : '▶';
+      btn.setAttribute('aria-label', isPlaying ? 'Pause playback' : 'Resume playback');
+      btn.title = isPlaying ? 'Pause' : 'Play';
+    }
+
+    // ---------------------------------------------------------------------------
+    // Transport & volume controls routed to the configured Home Assistant speaker
+    // ---------------------------------------------------------------------------
+    async function speakerControl(service, e) {
+      if (e) e.stopPropagation();
+      if (!appConfig || !appConfig.ha_speaker) {
+        return alert('Missing HA credentials in users.json');
+      }
+      if (!haEmbedded() && !haSavedLogin()) {
+        showMessage(HA_LOGIN_MSG);
+        return;
+      }
+
+      const r = await haCallService('media_player', service, {
+        entity_id: appConfig.ha_speaker
+      });
+
+      if (!r.ok) {
+        if (r.noAuth) showMessage(HA_LOGIN_MSG);
+        else showMessage("Couldn't reach the speaker - is it on?");
+        return;
+      }
+
+      if (service === 'media_play_pause') {
+        const nextPlaying = !(player && player.state === 'playing');
+        updatePlayPauseButton(nextPlaying);
+        setTimeout(poll, 400);
+      }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Safe same-origin return path validation & Back button handler
+    // ---------------------------------------------------------------------------
+    function safeReturnPath(raw) {
+      if (!raw || typeof raw !== 'string') return '';
+      const v = raw.trim();
+      if (v.charAt(0) !== '/' || v.charAt(1) === '/' || v.charAt(1) === '\\') return '';
+      if (/[\u0000-\u001f\\]/.test(v)) return '';
+      try {
+        const u = new URL(v, window.location.href);
+        if (u.origin !== window.location.origin) return '';
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+        return u.pathname + u.search + u.hash;
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function isEmbedded() {
+      try { return window.parent !== window; } catch (e) { return true; }
+    }
+
+    function setupBackButton() {
+      const btn = document.getElementById('back-btn');
+      const ret = safeReturnPath(new URLSearchParams(window.location.search).get('return'));
+      const shelfTarget = 'index.html';
+
+      btn.setAttribute('href', ret || shelfTarget);
+
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (ret) {
+          try { window.top.location.href = ret; } catch (err) { window.location.href = ret; }
+        } else {
+          window.location.href = shelfTarget;
+        }
+      });
+    }
+
+    // ---------------------------------------------------------------------------
+    // Settings (users.json) & per-user helpers
+    // ---------------------------------------------------------------------------
+    async function loadConfig() {
+      const res = await fetch(`users.json?v=${Date.now()}`);
+      appConfig = await res.json();
+      if (appConfig && 'ha_token' in appConfig) {
+        console.warn('users.json still contains "ha_token". The shelf no longer uses it: please delete that line, and delete the long-lived token in HA (Profile > Security).');
+        delete appConfig.ha_token;
+      }
+      if (appConfig.users && appConfig.users.length > 0) {
+        if (!currentUser || !appConfig.users.find(u => u.id === currentUser)) {
+          currentUser = appConfig.users[0].id;
+        }
+      }
+    }
+
+    function getUserObj(id) {
+      if (!appConfig || !appConfig.users) return null;
+      return appConfig.users.find(u => u.id === id);
+    }
+
+    function hideExplicit() {
+      const storedUser = localStorage.getItem('current_user_id');
+      if (storedUser && getUserObj(storedUser)) {
+        currentUser = storedUser;
+      }
+      const user = getUserObj(currentUser);
+      if (user && typeof user.karaoke_hide_explicit === 'boolean') {
+        return user.karaoke_hide_explicit;
+      }
+      return !(appConfig && appConfig.karaoke_hide_explicit === false);
+    }
+
+    function getUserClientId(id) {
+      const user = getUserObj(id);
+      return (user && user.spotify_client_id) ? user.spotify_client_id : '';
+    }
+
+    const helperState = {};
+
+    function slugify(s) {
+      return String(s).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    }
+
+    // Resolves the Home Assistant input_text entity storing the Spotify refresh token
+    function getRefreshHelper(userId) {
+      const user = getUserObj(userId);
+      if (user && user.ha_refresh_helper) return user.ha_refresh_helper;
+      return `input_text.cdshelf_${slugify(userId)}`;
+    }
+
+    // ---------------------------------------------------------------------------
+    // Home Assistant API bridge (supports embedded hass or standalone OAuth token)
+    // ---------------------------------------------------------------------------
+    const HA_LOGIN_MSG = "Open Karaoke from your Home Assistant dashboard, or log in to Home Assistant in this browser first (tick 'Keep me logged in').";
+
+    function haEmbedded() {
+      try {
+        if (window.parent === window) return null;
+        const el = window.parent.document.querySelector('home-assistant');
+        const hass = el && el.hass;
+        return (hass && hass.states && typeof hass.callService === 'function') ? hass : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function haSavedLogin() {
+      try {
+        const t = JSON.parse(localStorage.getItem('hassTokens') || 'null');
+        if (!t || !t.refresh_token || !t.clientId) return null;
+        if (t.hassUrl && new URL(t.hassUrl, window.location.href).origin !== window.location.origin) return null;
+        return t;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    let haAccess = null;
+    let haRefreshing = null;
+
+    async function haStandaloneToken(forceRefresh) {
+      const saved = haSavedLogin();
+      if (!saved) return '';
+      const now = Date.now();
+      if (!forceRefresh) {
+        if (haAccess && haAccess.expiresAt - 60000 > now) return haAccess.token;
+        if (!haAccess && saved.access_token && saved.expires && saved.expires - 60000 > now) {
+          haAccess = { token: saved.access_token, expiresAt: saved.expires };
+          return haAccess.token;
+        }
+      }
+      if (!haRefreshing) {
+        haRefreshing = (async () => {
+          try {
+            const res = await fetch('/auth/token', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: new URLSearchParams({
+                grant_type: 'refresh_token',
+                refresh_token: saved.refresh_token,
+                client_id: saved.clientId
+              })
+            });
+            if (!res.ok) return '';
+            const data = await res.json();
+            if (!data.access_token) return '';
+            haAccess = { token: data.access_token, expiresAt: Date.now() + (data.expires_in || 1800) * 1000 };
+            return haAccess.token;
+          } catch (e) {
+            return '';
+          } finally {
+            haRefreshing = null;
+          }
+        })();
+      }
+      return haRefreshing;
+    }
+
+    async function haRest(method, path, body) {
+      let token = await haStandaloneToken(false);
+      if (!token) return { noAuth: true };
+      const send = (t) => fetch(path, {
+        method,
+        headers: Object.assign({ 'Authorization': `Bearer ${t}` }, body ? { 'Content-Type': 'application/json' } : {}),
+        body: body ? JSON.stringify(body) : undefined
+      });
+      let res = await send(token);
+      if (res.status === 401) {
+        haAccess = null;
+        token = await haStandaloneToken(true);
+        if (!token) return { noAuth: true };
+        res = await send(token);
+        if (res.status === 401) return { noAuth: true };
+      }
+      return { res };
+    }
+
+    async function haGetState(entityId) {
+      const hass = haEmbedded();
+      if (hass) {
+        const st = hass.states[entityId];
+        return st ? { ok: true, state: st.state } : { ok: false, missing: true };
+      }
+      try {
+        const r = await haRest('GET', `/api/states/${entityId}`);
+        if (r.noAuth) return { ok: false, noAuth: true };
+        if (r.res.status === 404) return { ok: false, missing: true };
+        if (!r.res.ok) return { ok: false };
+        const data = await r.res.json();
+        return { ok: true, state: data.state };
+      } catch (e) {
+        return { ok: false };
+      }
+    }
+
+    async function haGetEntity(entityId) {
+      const hass = haEmbedded();
+      if (hass) {
+        const st = hass.states[entityId];
+        return st ? { ok: true, entity: st } : { ok: false, missing: true };
+      }
+      try {
+        const r = await haRest('GET', `/api/states/${entityId}`);
+        if (r.noAuth) return { ok: false, noAuth: true };
+        if (r.res.status === 404) return { ok: false, missing: true };
+        if (!r.res.ok) return { ok: false };
+        const data = await r.res.json();
+        return { ok: true, entity: data };
+      } catch (e) {
+        return { ok: false };
+      }
+    }
+
+    async function haCallService(domain, service, data) {
+      const hass = haEmbedded();
+      if (hass) {
+        try {
+          await hass.callService(domain, service, data);
+          return { ok: true };
+        } catch (e) {
+          return { ok: false, error: e };
+        }
+      }
+      try {
+        const r = await haRest('POST', `/api/services/${domain}/${service}`, data);
+        if (r.noAuth) return { ok: false, noAuth: true };
+        return { ok: r.res.ok, status: r.res.status, statusText: r.res.statusText };
+      } catch (e) {
+        return { ok: false, error: e };
+      }
+    }
+
+    async function haReadRefreshToken(userId) {
+      const r = await haGetState(getRefreshHelper(userId));
+      if (!r.ok) return { ok: false, missing: !!r.missing, noAuth: !!r.noAuth };
+      const v = (r.state || '').trim();
+      if (!v || v === 'unknown' || v === 'unavailable') return { ok: true, value: '' };
+      return { ok: true, value: v };
+    }
+
+    let haWriteNoAuth = false;
+    async function haWriteRefreshToken(userId, value) {
+      haWriteNoAuth = false;
+      if (value && value.length > 255) return false; // input_text max length guard
+      const r = await haCallService('input_text', 'set_value', { entity_id: getRefreshHelper(userId), value: value || '' });
+      if (r.noAuth) haWriteNoAuth = true;
+      if (r.ok) localStorage.setItem(`spotify_ha_synced_${userId}`, value || '');
+      return r.ok;
+    }
+
+    // ---------------------------------------------------------------------------
+    // Spotify token refresh & track metadata lookup (used for explicit filtering)
+    // ---------------------------------------------------------------------------
+    async function saveTokens(userId, data, usedRefreshToken) {
+      localStorage.setItem(`spotify_token_${userId}`, data.access_token);
+      const expiresAt = Date.now() + ((data.expires_in || 3600) * 1000);
+      localStorage.setItem(`spotify_expires_${userId}`, String(expiresAt));
+
+      const newRefresh = data.refresh_token || usedRefreshToken;
+      if (!newRefresh) return { haOk: true };
+      localStorage.setItem(`spotify_refresh_${userId}`, newRefresh);
+
+      if (localStorage.getItem(`spotify_ha_synced_${userId}`) === newRefresh) return { haOk: true };
+      const haOk = await haWriteRefreshToken(userId, newRefresh);
+      return { haOk };
+    }
+
+    async function refreshAccessToken(userId) {
+      const clientId = getUserClientId(userId);
+      if (!clientId) return null;
+
+      const fromHA = await haReadRefreshToken(userId);
+      helperState[userId] = fromHA;
+      if (fromHA.ok) localStorage.setItem(`spotify_ha_synced_${userId}`, fromHA.value);
+
+      const candidates = [];
+      if (fromHA.ok && fromHA.value) candidates.push(fromHA.value);
+      const local = localStorage.getItem(`spotify_refresh_${userId}`);
+      if (local && !candidates.includes(local)) candidates.push(local);
+
+      for (const refreshToken of candidates) {
+        try {
+          const response = await fetch('https://accounts.spotify.com/api/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              grant_type: 'refresh_token',
+              refresh_token: refreshToken,
+              client_id: clientId
+            })
+          });
+          const data = await response.json();
+          if (data.access_token) {
+            await saveTokens(userId, data, refreshToken);
+            return data.access_token;
+          }
+        } catch (err) { /* try the next refresh token candidate */ }
+      }
+      return null;
+    }
+
+    async function getValidToken(userId) {
+      const token = localStorage.getItem(`spotify_token_${userId}`);
+      const expiresAt = parseInt(localStorage.getItem(`spotify_expires_${userId}`) || '0', 10);
+      if (token && expiresAt && Date.now() < expiresAt - 60000) return token;
+      const refreshed = await refreshAccessToken(userId);
+      return refreshed || token;
+    }
+
+    function spotifyTrackId(contentId) {
+      if (!contentId || typeof contentId !== 'string') return '';
+      let s = contentId;
+      try { s = decodeURIComponent(contentId); } catch (e) { /* keep raw string */ }
+      let m = /spotify:track:([A-Za-z0-9]{22})/i.exec(s);
+      if (!m) m = /open\.spotify\.com\/track\/([A-Za-z0-9]{22})/i.exec(s);
+      return m ? m[1] : '';
+    }
+
+    const explicitCache = new Map();
+    async function isTrackExplicit(trackId) {
+      if (explicitCache.has(trackId)) return explicitCache.get(trackId);
+      const userId = currentUser;
+      if (!userId) return null;
+      try {
+        let token = await getValidToken(userId);
+        if (!token) return null;
+        const url = `https://api.spotify.com/v1/tracks/${encodeURIComponent(trackId)}`;
+        let res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+        if (res.status === 401) {
+          localStorage.removeItem(`spotify_expires_${userId}`);
+          const fresh = await refreshAccessToken(userId);
+          if (!fresh) return null;
+          token = fresh;
+          res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}` } });
+        }
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (!data || typeof data.explicit !== 'boolean') return null;
+        explicitCache.set(trackId, data.explicit);
+        return data.explicit;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Lyrics lookup, LRC timestamp parsing & local caching via LRCLIB
+    // ---------------------------------------------------------------------------
+    const LRCLIB = 'https://lrclib.net';
+    const LRCLIB_HEADERS = { 'Lrclib-Client': 'CDShelf Karaoke (private family home display)' };
+    const LYRICS_CACHE_KEY = 'karaoke_lyrics_cache';
+    const LYRICS_CACHE_MAX = 30;
+    const lyricsMemory = new Map();
+    let lrclibWaitUntil = 0;
+
+    function cacheKey(artist, title) {
+      return `${String(artist || '').trim().toLowerCase()}|${String(title || '').trim().toLowerCase()}`;
+    }
+
+    function readStoredLyrics(key) {
+      try {
+        const all = JSON.parse(localStorage.getItem(LYRICS_CACHE_KEY) || '[]');
+        for (let i = 0; i < all.length; i++) if (all[i] && all[i].k === key) return all[i].v;
+      } catch (e) { /* ignore storage errors */ }
+      return null;
+    }
+
+    function storeLyrics(key, value) {
+      try {
+        let all = JSON.parse(localStorage.getItem(LYRICS_CACHE_KEY) || '[]');
+        if (!Array.isArray(all)) all = [];
+        all = all.filter(e => e && e.k !== key);
+        all.push({ k: key, v: value });
+        while (all.length > LYRICS_CACHE_MAX) all.shift();
+        localStorage.setItem(LYRICS_CACHE_KEY, JSON.stringify(all));
+      } catch (e) { /* storage full or blocked */ }
+    }
+
+    async function lrclibFetch(path, params) {
+      const url = `${LRCLIB}${path}?${new URLSearchParams(params).toString()}`;
+      const res = await fetch(url, { headers: LRCLIB_HEADERS });
+      if (res.status === 429 || res.status === 503) {
+        const wait = parseInt(res.headers.get('Retry-After') || '', 10);
+        lrclibWaitUntil = Date.now() + ((isNaN(wait) ? 30 : wait) * 1000) * (1 + Math.random() * 0.3);
+        const err = new Error('busy');
+        err.busy = true;
+        throw err;
+      }
+      if (res.status === 404) return null;
+      if (!res.ok) throw new Error(`LRCLIB ${res.status}`);
+      const type = res.headers.get('Content-Type') || '';
+      if (type.indexOf('json') === -1) throw new Error('LRCLIB gave a non-JSON reply');
+      return res.json();
+    }
+
+    // Strips common edition suffixes and feat./with tags to improve search fallback matches
+    function cleanTitle(t) {
+      return String(t || '')
+        .replace(/\s+-\s+.*(remaster|version|edit|mix|live|mono|stereo|deluxe|radio).*$/i, '')
+        .replace(/\s*[\(\[](feat\.?|ft\.?|with)\s[^\)\]]*[\)\]]/ig, '')
+        .trim() || String(t || '');
+    }
+
+    function fromRecord(rec) {
+      if (!rec) return { type: 'none' };
+      if (rec.instrumental) return { type: 'instrumental' };
+      if (rec.syncedLyrics && rec.syncedLyrics.trim()) {
+        const lines = parseLRC(rec.syncedLyrics);
+        if (lines.length) return { type: 'synced', lines };
+      }
+      if (rec.plainLyrics && rec.plainLyrics.trim()) {
+        return { type: 'plain', text: rec.plainLyrics };
+      }
+      return { type: 'none' };
+    }
+
+    function pickSearchResult(list, duration) {
+      if (!Array.isArray(list) || !list.length) return null;
+      const near = (r) => !duration || !r.duration || Math.abs(r.duration - duration) <= 3;
+      const has = (s) => !!(s && String(s).trim());
+      const order = [
+        (r) => near(r) && has(r.syncedLyrics),
+        (r) => near(r) && has(r.plainLyrics),
+        (r) => near(r) && r.instrumental,
+        (r) => has(r.syncedLyrics),
+        (r) => has(r.plainLyrics)
+      ];
+      for (let i = 0; i < order.length; i++) {
+        const hit = list.find(order[i]);
+        if (hit) return hit;
+      }
+      return null;
+    }
+
+    async function getLyrics(p) {
+      const key = cacheKey(p.artist, p.title);
+      if (lyricsMemory.has(key)) return lyricsMemory.get(key);
+      const stored = readStoredLyrics(key);
+      if (stored) {
+        const v = stored.type === 'synced' ? { type: 'synced', lines: stored.lines } : stored;
+        lyricsMemory.set(key, v);
+        return v;
+      }
+      if (Date.now() < lrclibWaitUntil) return { type: 'error', busy: true };
+      try {
+        const params = { track_name: p.title, artist_name: p.artist };
+        if (p.album) params.album_name = p.album;
+        const dur = Math.round(p.duration || 0);
+        if (dur >= 1 && dur <= 3600) params.duration = String(dur);
+        let result = fromRecord(await lrclibFetch('/api/get', params));
+        if (result.type === 'none') {
+          const list = await lrclibFetch('/api/search', { track_name: cleanTitle(p.title), artist_name: p.artist });
+          result = fromRecord(pickSearchResult(list, dur));
+        }
+        lyricsMemory.set(key, result);
+        if (result.type !== 'none') storeLyrics(key, result);
+        return result;
+      } catch (e) {
+        return { type: 'error', busy: !!e.busy };
+      }
+    }
+
+    // Parses [mm:ss.xx] timestamps and optional [offset: ms] tags from LRC strings
+    function parseLRC(lrc) {
+      const out = [];
+      let offset = 0;
+      const stamp = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+      String(lrc).split(/\r?\n/).forEach((raw) => {
+        const off = /^\s*\[offset:\s*([+-]?\d+)\s*\]/i.exec(raw);
+        if (off) { offset = parseInt(off[1], 10) / 1000; return; }
+        const times = [];
+        let m;
+        stamp.lastIndex = 0;
+        let rest = raw;
+        while ((m = /^\s*\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/.exec(rest))) {
+          const frac = m[3] ? parseInt(m[3], 10) / Math.pow(10, m[3].length) : 0;
+          times.push(parseInt(m[1], 10) * 60 + parseInt(m[2], 10) + frac);
+          rest = rest.slice(m[0].length);
+        }
+        if (!times.length) return;
+        const text = rest.replace(stamp, '').trim();
+        times.forEach(t => out.push({ t, text }));
+      });
+      out.forEach(l => { l.t = Math.max(0, l.t - offset); });
+      out.sort((a, b) => a.t - b.t);
+      return out;
+    }
+
+    // ---------------------------------------------------------------------------
+    // Playback polling & track state machine
+    // ---------------------------------------------------------------------------
+    let player = null;
+    let trackKey = '';
+    let trackToken = 0;
+    let view = null;
+    let curIdx = -2;
+    let lineTimer = null;
+    let pollTimer = null;
+    let polling = false;
+
+    function readPlayer(entity) {
+      const a = (entity && entity.attributes) || {};
+      const updated = a.media_position_updated_at ? Date.parse(a.media_position_updated_at) : NaN;
+      return {
+        state: String((entity && entity.state) || ''),
+        title: a.media_title ? String(a.media_title) : '',
+        artist: a.media_artist ? String(a.media_artist) : (a.media_album_artist ? String(a.media_album_artist) : ''),
+        album: a.media_album_name ? String(a.media_album_name) : '',
+        duration: Number(a.media_duration) || 0,
+        position: Number(a.media_position) || 0,
+        updatedAt: isNaN(updated) ? Date.now() : updated,
+        picture: a.entity_picture ? String(a.entity_picture) : '',
+        contentId: a.media_content_id ? String(a.media_content_id) : ''
+      };
+    }
+
+    // Interpolates playback position between Home Assistant state updates
+    function positionNow() {
+      if (!player) return 0;
+      let pos = player.position;
+      if (player.state === 'playing') pos += (Date.now() - player.updatedAt) / 1000;
+      if (player.duration) pos = Math.min(pos, player.duration);
+      return Math.max(0, pos);
+    }
+
+    function isActive(p) {
+      return !!p && (p.state === 'playing' || p.state === 'paused') && !!p.title;
+    }
+
+    async function poll() {
+      clearTimeout(pollTimer);
+      if (!polling) {
+        polling = true;
+        try {
+          await pollOnce();
+        } finally {
+          polling = false;
+        }
+      }
+      pollTimer = setTimeout(poll, haEmbedded() ? POLL_EMBEDDED_MS : POLL_STANDALONE_MS);
+    }
+
+    async function pollOnce() {
+      if (!appConfig || !appConfig.ha_speaker) {
+        showMessage('Karaoke needs "ha_speaker" set in users.json.');
+        return;
+      }
+      if (!haEmbedded() && !haSavedLogin()) {
+        stopLineTimer();
+        showMessage(HA_LOGIN_MSG);
+        return;
+      }
+      const r = await haGetEntity(appConfig.ha_speaker);
+      if (!r.ok) {
+        stopLineTimer();
+        if (r.noAuth) showMessage(HA_LOGIN_MSG);
+        else if (r.missing) showMessage(`Can't find the speaker "${appConfig.ha_speaker}" in Home Assistant.`);
+        else showMessage("Couldn't reach Home Assistant - trying again in a moment.");
+        return;
+      }
+      applyPlayer(readPlayer(r.entity));
+    }
+
+    function applyPlayer(p) {
+      player = p;
+      updatePlayPauseButton(p.state === 'playing');
+      if (!isActive(p)) {
+        stopLineTimer();
+        setPaused(false);
+        showNowPlaying(null);
+        showMessage("Nothing's playing - pick a CD on the shelf");
+        if (view) hideLyricsViews();
+        return;
+      }
+      showNowPlaying(p);
+      setPaused(p.state === 'paused');
+      const filterActive = hideExplicit();
+      const key = `${cacheKey(p.artist, p.title)}|${p.album.toLowerCase()}|${filterActive ? '1' : '0'}`;
+      if (key !== trackKey) {
+        startTrack(p, key, filterActive);
+        return;
+      }
+      if (view && view.type === 'error' && Date.now() >= view.retryAt) {
+        startTrack(p, key, filterActive);
+        return;
+      }
+      showView();
+    }
+
+    async function startTrack(p, key, filterActive) {
+      trackKey = key;
+      const token = ++trackToken; // Guards against stale async responses after track changes
+      stopLineTimer();
+      view = { type: 'loading' };
+      curIdx = -2;
+      hideLyricsViews();
+      showMessage('Finding the words...');
+
+      if (filterActive) {
+        const id = spotifyTrackId(p.contentId);
+        if (id) {
+          const explicit = await isTrackExplicit(id);
+          if (token !== trackToken) return;
+          if (explicit === true) {
+            view = { type: 'explicit' };
+            showView();
+            return;
+          }
+        }
+      }
+
+      const result = await getLyrics(p);
+      if (token !== trackToken) return;
+      view = result;
+      if (result.type === 'error') {
+        view.retryAt = result.busy ? Math.max(lrclibWaitUntil, Date.now() + 5000) : Date.now() + 30000;
+      }
+      if (result.type === 'synced') buildSyncedList(result.lines);
+      if (result.type === 'plain') buildPlainList(result.text);
+      showView();
+    }
+
+    function showView() {
+      if (!view || !isActive(player)) return;
+      const t = view.type;
+      if (t === 'loading') return;
+      if (t === 'synced') {
+        hideMessage();
+        document.getElementById('plain').hidden = true;
+        document.getElementById('lyrics').hidden = false;
+        syncLine();
+        return;
+      }
+      stopLineTimer();
+      document.getElementById('lyrics').hidden = true;
+      if (t === 'plain') {
+        hideMessage();
+        document.getElementById('plain').hidden = false;
+        return;
+      }
+      document.getElementById('plain').hidden = true;
+      if (t === 'explicit') showMessage("This song has explicit lyrics, so they're hidden");
+      else if (t === 'instrumental') showMessage('Instrumental, no words to sing');
+      else if (t === 'none') showMessage("We couldn't find the words for this song. Sing along anyway!");
+      else if (t === 'error') showMessage(view.busy
+        ? 'The lyrics library is busy. Trying again shortly...'
+        : "Couldn't reach the lyrics library. Trying again soon...");
+    }
+
+    function hideLyricsViews() {
+      document.getElementById('lyrics').hidden = true;
+      document.getElementById('plain').hidden = true;
+    }
+
+    // ---------------------------------------------------------------------------
+    // Rendering & lyric line scroll synchronization
+    // ---------------------------------------------------------------------------
+    let shownNow = '';
+    function showNowPlaying(p) {
+      const sig = p ? `${p.title}|${p.artist}|${p.picture}` : '';
+      if (sig === shownNow) return;
+      shownNow = sig;
+      const box = document.getElementById('now-playing');
+      const art = document.getElementById('np-art');
+      box.classList.toggle('empty', !p);
+      document.getElementById('np-title').textContent = p ? p.title : '';
+      document.getElementById('np-artist').firstElementChild.textContent = p ? p.artist : '';
+      if (p && p.picture) {
+        if (art.getAttribute('src') !== p.picture) art.setAttribute('src', p.picture);
+        art.alt = p.album ? `Cover of ${p.album}` : 'Album cover';
+        art.hidden = false;
+      } else {
+        art.removeAttribute('src');
+        art.hidden = true;
+      }
+    }
+
+    function showMessage(text) {
+      const el = document.getElementById('message');
+      if (el.textContent !== text) el.textContent = text;
+      el.hidden = false;
+    }
+    function hideMessage() {
+      document.getElementById('message').hidden = true;
+    }
+
+    function setPaused(on) {
+      document.getElementById('paused').hidden = !on;
+      document.body.classList.toggle('is-paused', !!on);
+    }
+
+    function buildSyncedList(lines) {
+      const list = document.getElementById('lyrics');
+      const frag = document.createDocumentFragment();
+      lines.forEach((l) => {
+        const li = document.createElement('li');
+        li.className = 'lyric';
+        const text = l.text || '\u266A';
+        li.textContent = text;
+        li.setAttribute('data-text', text);
+        frag.appendChild(li);
+      });
+      list.style.transition = 'none';
+      list.style.transform = 'translateY(0)';
+      list.innerHTML = '';
+      list.appendChild(frag);
+      curIdx = -2;
+    }
+
+    function buildPlainList(text) {
+      const wrap = document.getElementById('plain');
+      wrap.innerHTML = '';
+      const note = document.createElement('div');
+      note.className = 'plain-note';
+      note.textContent = 'Lyrics not synced for this song';
+      const ol = document.createElement('ol');
+      ol.className = 'plain-list';
+      ol.setAttribute('aria-label', 'Lyrics');
+      String(text).split(/\r?\n/).forEach((line) => {
+        const li = document.createElement('li');
+        li.textContent = line.trim() || '\u00A0';
+        ol.appendChild(li);
+      });
+      wrap.appendChild(note);
+      wrap.appendChild(ol);
+      wrap.scrollTop = 0;
+    }
+
+    // Binary search for the latest lyric line timestamp at or before current playback time
+    function lineAt(lines, pos) {
+      let lo = 0, hi = lines.length - 1, ans = -1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (lines[mid].t <= pos + 0.05) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+      }
+      return ans;
+    }
+
+    function stopLineTimer() {
+      clearTimeout(lineTimer);
+      lineTimer = null;
+    }
+
+    function syncLine() {
+      stopLineTimer();
+      if (!view || view.type !== 'synced' || !isActive(player)) return;
+      const lines = view.lines;
+      const pos = positionNow();
+      const idx = lineAt(lines, pos);
+      if (idx !== curIdx) setCurrentLine(idx);
+      if (player.state !== 'playing' || idx + 1 >= lines.length) return;
+      const wait = (lines[idx + 1].t - pos) * 1000;
+      lineTimer = setTimeout(syncLine, Math.max(40, wait + 30));
+    }
+
+    let lastSpoken = 0;
+    function setCurrentLine(idx) {
+      const list = document.getElementById('lyrics');
+      const items = list.children;
+      const firstPaint = curIdx === -2;
+      for (let i = Math.max(0, curIdx - 1); i <= Math.min(items.length - 1, curIdx + 1); i++) {
+        items[i].classList.remove('current', 'near');
+      }
+      curIdx = idx;
+      const focus = Math.max(0, idx);
+      if (idx >= 0) items[idx].classList.add('current');
+      if (idx - 1 >= 0) items[idx - 1].classList.add('near');
+      if (idx + 1 < items.length) items[idx + 1].classList.add('near');
+
+      const stage = document.getElementById('stage');
+      const target = items[focus];
+      if (target) {
+        const y = Math.round(stage.clientHeight * 0.48 - (target.offsetTop + target.offsetHeight / 2));
+        if (firstPaint || reducedMotion()) {
+          list.style.transition = 'none';
+        } else {
+          list.style.transition = '';
+        }
+        list.style.transform = `translateY(${y}px)`;
+      }
+
+      // Throttle live-region announcements so screen readers aren't flooded
+      const now = Date.now();
+      if (idx >= 0 && now - lastSpoken >= 3000) {
+        lastSpoken = now;
+        document.getElementById('sr-line').textContent = view.lines[idx].text || '';
+      }
+    }
+
+    let resizeTimer = null;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (view && view.type === 'synced' && curIdx > -2) {
+          const idx = curIdx;
+          curIdx = -2;
+          setCurrentLine(idx);
+        }
+      }, 250);
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) poll();
+    });
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'current_user_id' && e.newValue) {
+        currentUser = e.newValue;
+        if (player) applyPlayer(player);
+      }
+    });
+
+    // ---------------------------------------------------------------------------
+    // Startup entry point
+    // ---------------------------------------------------------------------------
+    async function start() {
+      setupBackButton();
+      switchOnSign();
+      scheduleNeonTemper();
+      try {
+        await loadConfig();
+      } catch (err) {
+        showMessage('Error loading users.json file.');
+        return;
+      }
+      poll();
+    }
+    start();
+  </script>
+</body>
+</html>
