@@ -9,7 +9,8 @@
       "id": "name1",
       "name": "Name1",
       "spotify_client_id": "name1_clientid",
-      "karaoke_hide_explicit": false
+      "karaoke_hide_explicit": false,
+      "ha_refresh_helper":"input_text.spine_shelf_id"
     },
     {
       "id": "name2",
