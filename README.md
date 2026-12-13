@@ -69,7 +69,7 @@ For standard monitor/dashboard:
 
 ### 3. Create the Spotify Token Helper(s)
 
-In Home Assistant, go to **Settings → Devices & Services → Helpers → Create Helper → Text** and create an `input_text` entity (e.g., `input_text.cdshelf_<id>`) with a maximum length of `255` characters to persist your Spotify refresh token across kiosk reboots. Create one per Spotify user. 
+In Home Assistant, go to **Settings → Devices & Services → Helpers → Create Helper → Text** and create an `input_text` entity (e.g., `input_text.cdshelf_<id>`) with a maximum length of `255` characters to persist your Spotify refresh token across kiosk reboots. Create one per Spotify user. You do not need to copy across the Spotify token, this is automated. 
 
 ### 4. Configure `users.json`
 
