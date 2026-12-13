@@ -2,7 +2,7 @@
 
 **A tactile 3D CD case media shelf for Home Assistant. Works on any touchscreen but optimised for stretched bar displays.**
 
-CDShelf turns any touchscreen into an interactive, browser-based CD rack connected to your Home Assistant media players and Spotify account. Browse your albums by their spines, tap to flip open a 3D jewel case with tracklists and cover art, and launch playback directly on your speakers. 
+CDShelf puts your old CDs back on display. CDShelf turns any touchscreen into an interactive, browser-based CD rack connected to your Home Assistant media players and Spotify account. Browse your albums by their spines, tap to flip open a 3D jewel case with tracklists and cover art, and launch playback directly on your speakers. 
 
 Stretched Bar Display version (index1.html)
 <img width="720" height="405" alt="image" src="https://github.com/user-attachments/assets/38d446ac-7bec-4d3e-977a-9a34d879660b" />
