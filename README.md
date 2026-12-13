@@ -4,9 +4,14 @@
 
 CDShelf turns any touchscreen into an interactive, browser-based CD rack connected to your Home Assistant media players and Spotify account. Browse your albums by their spines, tap to flip open a 3D jewel case with tracklists and cover art, and launch playback directly on your speakers. 
 
+Stretched Bar Display version (index1.html)
 <img width="720" height="405" alt="image" src="https://github.com/user-attachments/assets/38d446ac-7bec-4d3e-977a-9a34d879660b" />
 
-Note: index1.html & karaoke1.html are optimised for stretched displays.  In addition, index.html and karaoke.html for standard size monitors. 
+Standard Size Display version (index.html)
+<img width="721" height="323" alt="image" src="https://github.com/user-attachments/assets/4df81c39-26e0-4caf-a621-77b1e1ce7c9d" />
+
+Karaoke.html (standard) and Karaoke1.html (stretched bar)
+<img width="928" height="244" alt="image" src="https://github.com/user-attachments/assets/b4e4b949-86b2-4dce-977e-f9e6df3f389c" />
 
 ---
 
