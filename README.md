@@ -40,12 +40,22 @@ Note: index1.html & karaoke1.html are optimised for stretched displays.  In addi
 Create a `cdshelf` folder inside your Home Assistant `/config/www/` directory and copy the web files into it:
 
 ```text
+For stretched bar display:
+
+/config/www/cdshelf/
+├── index1.html
+├── karaoke1.html        # Optional lyrics/karaoke view
+└── users.json          # Created from users.example.json
+```
+
+```text
+For standard monitor/dashboard:
+
 /config/www/cdshelf/
 ├── index.html
 ├── karaoke.html        # Optional lyrics/karaoke view
 └── users.json          # Created from users.example.json
 ```
-
 ### 2. Create the Spotify Token Helper
 
 In Home Assistant, go to **Settings → Devices & Services → Helpers → Create Helper → Text** and create an `input_text` entity (e.g., `input_text.cdshelf_spotify_token`) with a maximum length of `255` characters to persist your Spotify refresh token across kiosk reboots.
